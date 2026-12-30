@@ -1,0 +1,2 @@
+cycle_id,timestamp_utc,hypothesis_id,hypothesis_title,oos_events,oos_pf,oos_net_expectancy_pct,oos_t_stat,control_diff_pct,verdict,notes
+20261230_044505_269122,2026-12-30 04:50 UTC,PRE_VOL_COMPRESSION_RATIO_V1,Pre-Earnings Implied-Realized Volatility Compression Divergence,1456,1.060,0.111,0.81,0.019,REJECT,"While point-in-time implementation logic and SEC EDGAR session timing are correctly executed without look-ahead bias, the out-of-sample performance fails multiple mandatory hard kill gates: Net Profit"
