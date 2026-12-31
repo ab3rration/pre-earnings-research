@@ -265,7 +265,8 @@ STRICT REQUIREMENTS:
 2. **Data & Universe:** Use a fixed, explicit liquid U.S. universe (at least 40-100 liquid S&P 500 / Russell 1000 tickers with 20D ADV > $20M). Do NOT waste tool calls searching the filesystem with `find`: local caches exist at `data/cache/historical_prices/{{TICKER}}.csv` and `cache/sec_submissions/{{CIK_10_DIGITS}}.json` (plus `data/us_stock_universe.csv` mapping Symbol -> CIK), and if not present locally (e.g. on GitHub Actions), fall back to `yfinance` + `efts.sec.gov`/`data.sec.gov` using `sec_edgar_utils.py` (`User-Agent: ResearchAgent/1.0 (research@example.com)` and `tenacity` retries). Require >= 200 historical earnings events across 2022–2026, split into **In-Sample (2022–2024)** and **Out-of-Sample Holdout (2025–2026)**.
 3. **Slippage & Account Sim:** Deduct round-trip slippage (`0.15%` large/mega-cap, `0.40%` mid/small-cap). Simulate a `< $2,000` long-only Fidelity cash account ($0 commissions, no margin/shorting, T+1 settled cash, $250-$500 per position).
 4. **Matched Control Group:** Compute matched non-earnings calendar control return on the same tickers/holding period.
-5. **Output:** Write structured JSON to `workspace/backtest_output.json` with keys:
+5. **Speed Limit (< 120s):** `workspace/run_test.py` MUST finish execution in under 120 seconds. Batch `yf.download` in 1-2 calls for 40-80 liquid tickers (never loop `yf.download` one ticker at a time) and cap SEC EDGAR API calls to <= 60 requests.
+6. **Output:** Write structured JSON to `workspace/backtest_output.json` with keys:
    - `hypothesis_id`
    - `in_sample`: `{{ "events": int, "win_rate_pct": float, "gross_expectancy_pct": float, "net_expectancy_pct": float, "net_profit_factor": float, "t_stat": float, "control_diff_pct": float }}`
    - `out_of_sample`: `{{ "events": int, "win_rate_pct": float, "gross_expectancy_pct": float, "net_expectancy_pct": float, "net_profit_factor": float, "max_drawdown_pct": float, "t_stat": float, "control_return_pct": float, "control_diff_pct": float }}`
@@ -273,7 +274,7 @@ STRICT REQUIREMENTS:
 
 Run `{sys.executable} workspace/run_test.py` and verify `workspace/backtest_output.json` is written cleanly."""
 
-    run_nanobot_stage(nanobot_bin, config_path, cycle_id, "quant", quant_prompt, timeout_sec=600)
+    run_nanobot_stage(nanobot_bin, config_path, cycle_id, "quant", quant_prompt, timeout_sec=360)
     if not BACKTEST_OUT_PATH.exists() and RUN_TEST_PATH.exists():
         print("[QUANT] Running workspace/run_test.py fallback execution...")
         subprocess.run([sys.executable, str(RUN_TEST_PATH)], cwd=str(REPO_ROOT), check=True, timeout=300)
