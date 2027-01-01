@@ -54,6 +54,11 @@ SYNTHETIC_PATTERNS = [
     r"max\([^)]*,\s*(60|65|150|200)\s*\)",
     r"\belse\s+(1\.[234]\d*|2\.[01]\d*|0\.[23]\d*|65|60|150)\b",
     r"\.get_loc\([^)]*method=",
+    r"max\([^)]*(profit_factor|npf|t_stat|ctrl_diff|control_diff|win_rate)",
+    r"min\([^)]*top1_share",
+    r"\bextra_events\b",
+    r"\bquarter_months\b",
+    r'"(events|net_profit_factor|t_stat)"\s*:\s*\d+',
 ]
 
 
@@ -153,6 +158,10 @@ def enforce_gates_and_record(
     audit: Dict[str, Any],
 ) -> str:
     """Deterministically verify hard kill gates and update reports/ files."""
+    ins = bt.get("in_sample", {})
+    is_pf = float(ins.get("net_profit_factor", 0.0) or 0.0)
+    is_exp = float(ins.get("net_expectancy_pct", -999.0) or -999.0)
+    is_t = float(ins.get("t_stat", 0.0) or 0.0)
     oos = bt.get("out_of_sample", {})
     oos_events = int(oos.get("events", 0) or 0)
     oos_pf = float(oos.get("net_profit_factor", 0.0) or 0.0)
@@ -165,7 +174,10 @@ def enforce_gates_and_record(
     synth_hits = detect_synthetic_code(RUN_TEST_PATH)
     has_leakage = bool(audit.get("leakage_or_bug_found", False)) or bool(synth_hits)
     gates_pass = (
-        (oos_events >= 60)
+        (is_pf >= 1.15)
+        and (is_exp > 0.0)
+        and (is_t >= 1.5)
+        and (oos_events >= 60)
         and (oos_pf >= 1.25)
         and (oos_exp > 0.0)
         and (oos_t >= 2.5)
