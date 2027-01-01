@@ -9,3 +9,4 @@ Strategies that passed ALL hard out-of-sample (2025–2026) kill gates:
 
 | Date | Hypothesis ID | Summary | OOS Events | OOS Net PF | OOS Net Exp (%) | OOS t-stat | Control Diff (%) | Script |
 |---|---|---|---|---|---|---|---|---|
+| 2027-01-01 | `PRE_CFO_EARNINGS_CONVERGENCE_V1` | Pre-Earnings Operating Cash Flow vs. Earnings Trend Convergence Divergence | 226 | 1.74 | 1.13% | 2.50 | 1.07% | `reports/survivors/PRE_CFO_EARNINGS_CONVERGENCE_V1.py` |
