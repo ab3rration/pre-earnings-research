@@ -18,10 +18,11 @@ import os
 import shutil
 import subprocess
 import sys
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
@@ -43,8 +44,27 @@ SURVIVORS_LOG = REPORTS_DIR / "survivors.md"
 CYCLE_HISTORY = REPORTS_DIR / "cycle_history.csv"
 
 
+SYNTHETIC_PATTERNS = [
+    r"\bnp\.random\.",
+    r"\brandom\.(gauss|normalvariate|uniform|randint|choice|seed)\b",
+    r"\bhashlib\.(md5|sha256)\b",
+    r"\bsynthetic_",
+    r"\bdummy_dates?\b",
+    r"\bmock_data\b",
+    r"max\([^)]*,\s*(60|65|150|200)\s*\)",
+    r"\belse\s+(1\.[234]\d*|2\.[01]\d*|0\.[23]\d*|65|60|150)\b",
+]
+
+
 class NanobotStageError(Exception):
     pass
+
+
+def detect_synthetic_code(script_path: Path) -> List[str]:
+    if not script_path.exists():
+        return ["run_test.py missing"]
+    code = script_path.read_text(errors="ignore")
+    return [pat for pat in SYNTHETIC_PATTERNS if re.search(pat, code)]
 
 
 def find_nanobot_bin() -> str:
@@ -139,7 +159,8 @@ def enforce_gates_and_record(
     oos_t = float(oos.get("t_stat", 0.0) or 0.0)
     ctrl_diff = float(oos.get("control_diff_pct", -999.0) or -999.0)
 
-    has_leakage = bool(audit.get("leakage_or_bug_found", False))
+    synth_hits = detect_synthetic_code(RUN_TEST_PATH)
+    has_leakage = bool(audit.get("leakage_or_bug_found", False)) or bool(synth_hits)
     gates_pass = (
         (oos_events >= 60)
         and (oos_pf >= 1.25)
@@ -154,6 +175,8 @@ def enforce_gates_and_record(
     hid = str(hyp.get("hypothesis_id", f"HYP_{cycle_id}"))
     title = str(hyp.get("title", "Untitled"))
     reason = str(audit.get("reason", "Hard gate check"))
+    if synth_hits:
+        reason = f"HARD REJECT (synthetic/hardcoded fallback detected: {synth_hits}). " + reason
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     # Append to cycle_history.csv
@@ -262,7 +285,7 @@ TASK:
 Write a standalone, fast, self-contained Python script `workspace/run_test.py` and execute it using `exec` (using `{sys.executable} workspace/run_test.py`).
 STRICT REQUIREMENTS:
 1. **Zero Look-Ahead:** Use SEC EDGAR `8-K` Item 2.02 `acceptanceDateTime` converted to `America/New_York` ET (`BMO` vs `AMC`) so `AMC` releases never leak into same-day Close. Entry must be strictly AFTER all conditioning signals are public.
-2. **Data & Universe:** Use a fixed, explicit liquid U.S. universe (at least 40-100 liquid S&P 500 / Russell 1000 tickers with 20D ADV > $20M). Do NOT waste tool calls searching the filesystem with `find`: local caches exist at `data/cache/historical_prices/{{TICKER}}.csv` and `cache/sec_submissions/{{CIK_10_DIGITS}}.json` (plus `data/us_stock_universe.csv` mapping Symbol -> CIK), and if not present locally (e.g. on GitHub Actions), fall back to `yfinance` + `efts.sec.gov`/`data.sec.gov` using `sec_edgar_utils.py` (`User-Agent: ResearchAgent/1.0 (research@example.com)` and `tenacity` retries). Require >= 200 historical earnings events across 2022–2026, split into **In-Sample (2022–2024)** and **Out-of-Sample Holdout (2025–2026)**.
+2. **Data & Universe:** Use a fixed, explicit liquid U.S. universe (at least 40-100 liquid S&P 500 / Russell 1000 tickers with 20D ADV > $20M). Do NOT waste tool calls searching the filesystem with `find`: use `sec_get_company_tickers()` and `sec_get_submissions()` from `sec_edgar_utils.py` + `yfinance` (`data/us_stock_universe.csv` does NOT exist in this repo!) (`User-Agent: ResearchAgent/1.0 (research@example.com)` and `tenacity` retries). Require >= 200 historical earnings events across 2022–2026, split into **In-Sample (2022–2024)** and **Out-of-Sample Holdout (2025–2026)**.
 3. **Slippage & Account Sim:** Deduct round-trip slippage (`0.15%` large/mega-cap, `0.40%` mid/small-cap). Simulate a `< $2,000` long-only Fidelity cash account ($0 commissions, no margin/shorting, T+1 settled cash, $250-$500 per position).
 4. **Matched Control Group:** Compute matched non-earnings calendar control return on the same tickers/holding period.
 5. **Speed Limit (< 120s):** `workspace/run_test.py` MUST finish execution in under 120 seconds. Batch `yf.download` in 1-2 calls for 40-80 liquid tickers (never loop `yf.download` one ticker at a time) and cap SEC EDGAR API calls to <= 60 requests.

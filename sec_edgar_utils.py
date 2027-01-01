@@ -41,12 +41,52 @@ def sec_get_json(url: str, params: Optional[dict] = None) -> dict:
     return resp.json()
 
 
+def sec_get_company_tickers() -> Dict[str, str]:
+    """Return {TICKER: CIK_10_DIGITS} from SEC company_tickers.json."""
+    data = sec_get_json("https://www.sec.gov/files/company_tickers.json")
+    out: Dict[str, str] = {}
+    for entry in data.values():
+        tk = str(entry.get("ticker", "")).strip().upper()
+        cik = str(entry.get("cik_str", "")).zfill(10)
+        if tk and cik != "0000000000":
+            out[tk] = cik
+    return out
+
+
+def sec_get_submissions(cik: str) -> dict:
+    """Fetch full company submissions JSON from data.sec.gov for a 10-digit CIK."""
+    cik10 = str(cik).zfill(10)
+    return sec_get_json(f"https://data.sec.gov/submissions/CIK{cik10}.json")
+
+
+def efts_search_filings(
+    forms: str,
+    start_date: str,
+    end_date: str,
+    q: str = "",
+    size: int = 100,
+    start_offset: int = 0,
+) -> dict:
+    """Query SEC EDGAR EFTS full-text search API cleanly with backoff."""
+    params = {
+        "forms": forms,
+        "dateRange": "custom",
+        "startdt": start_date,
+        "enddt": end_date,
+        "from": start_offset,
+        "size": size,
+    }
+    if q:
+        params["q"] = q
+    return sec_get_json("https://efts.sec.gov/LATEST/search-index", params=params)
+
+
 def classify_edgar_session(acceptance_dt_str: str) -> str:
     """
     Convert SEC UTC acceptanceDateTime to America/New_York ET and classify:
-      - 'BMO': < 09:30 ET (reaction day = filing trading day T; pre-print exit = T-1 Close)
-      - 'INTRADAY': 09:30-16:00 ET (pre-print exit = T-1 Close)
-      - 'AMC': >= 16:00 ET (reaction day = T+1; pre-print exit = T Close)
+      - 'BMO': < 09:30 ET (earliest entry = T Open)
+      - 'INTRADAY': 09:30-16:00 ET (earliest daily-bar entry = T Close or T+1 Open)
+      - 'AMC': >= 16:00 ET (earliest entry = T+1 Open)
     """
     dt_utc = datetime.fromisoformat(acceptance_dt_str.replace("Z", "+00:00"))
     dt_et = dt_utc.astimezone(ET)
